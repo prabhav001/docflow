@@ -1,0 +1,47 @@
+[project]
+name = "docflow-worker"
+version = "0.1.0"
+description = "DocFlow processing workers: extract, OCR, chunk, embed, store"
+requires-python = ">=3.12"
+dependencies = [
+    "boto3>=1.35",
+    "pydantic-settings>=2.6",
+    "structlog>=24.4",
+    "docflow-contracts",
+    # Phase 5 adds: pymupdf, pytesseract, pillow, sentence-transformers, sqlalchemy, asyncpg
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.8",
+    "mypy>=1.13",
+    "boto3-stubs[sqs,s3]>=1.35",
+]
+
+[tool.uv.sources]
+docflow-contracts = { path = "../contracts", editable = true }
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "S"]
+ignore = ["S101"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["tests.*"]
+disallow_untyped_defs = false

@@ -1,0 +1,43 @@
+:root {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: #1f2328;
+  background: #f6f8fa;
+}
+
+body {
+  margin: 0;
+}
+
+.shell {
+  max-width: 720px;
+  margin: 15vh auto 0;
+  padding: 0 24px;
+}
+
+h1 {
+  margin: 0 0 8px;
+  font-size: 2.5rem;
+}
+
+.tagline {
+  margin: 0 0 24px;
+  color: #59636e;
+}
+
+.status {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  background: #eaeef2;
+}
+
+.status-ready {
+  background: #dafbe1;
+  color: #1a7f37;
+}
+
+.status-unavailable {
+  background: #ffebe9;
+  color: #cf222e;
+}

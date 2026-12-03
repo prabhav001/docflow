@@ -1,0 +1,33 @@
+# Base values. Environment-specific values (image tags, hosts, replicas)
+# live in the gitops repo: apps/docflow/envs/<env>/values.yaml
+# Templates are added in Phase 9.
+
+image:
+  registry: ghcr.io/prabhav001
+  tag: ""   # set per environment to a git SHA; never "latest"
+
+api:
+  replicas: 2
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+
+relay:
+  replicas: 1
+
+worker:
+  minReplicas: 1
+  maxReplicas: 10
+  queueLengthPerReplica: 5
+  terminationGracePeriodSeconds: 300
+  resources:
+    requests: { cpu: 500m, memory: 1Gi }
+    limits: { memory: 2Gi }
+
+web:
+  replicas: 1
+
+ingress:
+  className: traefik
+  host: ""
+  tls: true
