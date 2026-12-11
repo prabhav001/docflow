@@ -1,6 +1,6 @@
 # Build context: repository root (needs ../contracts).
 # Pin the base images by digest before deploying (see Platform Infrastructure guide, Phase 0).
-FROM python:3.12-slim AS builder
+FROM python:3.13-slim AS builder
 COPY --from=ghcr.io/astral-sh/uv:0.11 /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /src
@@ -10,7 +10,7 @@ WORKDIR /src/api
 RUN uv sync --frozen --no-dev --no-install-project
 COPY api/ /src/api/
 
-FROM python:3.12-slim AS runtime
+FROM python:3.13-slim AS runtime
 LABEL org.opencontainers.image.source="https://github.com/prabhav001/docflow"
 RUN useradd --uid 10001 --create-home app
 WORKDIR /src/api
