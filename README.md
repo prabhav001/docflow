@@ -164,7 +164,7 @@ helm upgrade --install docflow deploy/helm/docflow -f my-values.yaml --set image
 
 ## 📊 Benchmarks
 
-Ingestion throughput, search latency and crash recovery at scale are not measured yet. Results appear in [docs/benchmarks.md](docs/benchmarks.md) only once measured.
+On a 40-document synthetic set, hybrid search put the expected document first for 19 of 20 queries (semantic alone 18, keyword alone 4). That is a sanity check, not a benchmark. Ingestion throughput, search latency and crash recovery at scale are not measured yet. Results appear in [docs/benchmarks.md](docs/benchmarks.md) only once measured.
 
 ## 🗺️ Roadmap
 
