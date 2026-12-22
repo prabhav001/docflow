@@ -41,7 +41,7 @@
 ```mermaid
 flowchart LR
     U([👤 Browser]) -- "1 · request upload" --> API[FastAPI API]
-    U -- "2 · POST file (pre-signed)" --> S3[(S3 / MinIO)]
+    U -- "2 · POST file (pre-signed)" --> S3[(S3 / SeaweedFS)]
     API -- "job + outbox row<br/>one transaction" --> PG[(PostgreSQL<br/>+ pgvector)]
     R[Outbox relay] -- polls --> PG
     R -- publish --> Q[[SQS queue]]
@@ -85,7 +85,7 @@ stateDiagram-v2
 |---|---|
 | **API** | Python 3.12 · FastAPI · Pydantic v2 · SQLAlchemy 2 (async) · Alembic |
 | **Data** | PostgreSQL 16 + pgvector (metadata, full-text *and* vectors in one store) |
-| **Storage & queue** | Amazon S3 · Amazon SQS (MinIO + ElasticMQ locally) |
+| **Storage & queue** | Amazon S3 · Amazon SQS (SeaweedFS + ElasticMQ locally) |
 | **Processing** | PyMuPDF · Tesseract · `all-MiniLM-L6-v2` on ONNX via fastembed (384-dim) |
 | **Auth** | JWT access tokens + rotating refresh tokens · argon2 |
 | **Frontend** | React · TypeScript · Vite · TanStack Query |
@@ -99,7 +99,7 @@ stateDiagram-v2
 
 ```bash
 git clone https://github.com/prabhav001/docflow && cd docflow
-make up      # Postgres, MinIO, ElasticMQ, migrations, API, relay, 2 workers, web
+make up      # Postgres, SeaweedFS, ElasticMQ, migrations, API, relay, 2 workers, web
 make seed    # demo account and 50 sample documents
 ```
 
@@ -109,7 +109,6 @@ Sign in at http://localhost:5173 as `demo@docflow.dev` / `demo-password`. The fi
 |---|---|
 | http://localhost:5173 | 🖥️ Web app |
 | http://localhost:8000/docs | 📘 API docs (OpenAPI) |
-| http://localhost:9001 | 🪣 MinIO console (`minioadmin` / `minioadmin`) |
 | http://localhost:3000 | 📈 Grafana (after `make observe`) |
 
 | Command | What |

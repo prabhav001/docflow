@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     db_pool_size: int = 10
 
     aws_region: str = "ap-south-1"
-    s3_endpoint_url: str | None = None  # empty on AWS, MinIO URL locally
+    s3_endpoint_url: str | None = None  # empty on AWS, SeaweedFS URL locally
     # Host the *browser* uses for pre-signed uploads, when it differs from ours (Compose).
     s3_public_endpoint_url: str | None = None
     s3_bucket: str = "docflow-local"

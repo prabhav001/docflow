@@ -2,7 +2,7 @@
 
 API_URL                  default http://localhost:8000
 S3_UPLOAD_URL_OVERRIDE   replace the scheme and host of pre-signed URLs, for running
-                         inside Compose where MinIO is "minio", not "localhost"
+                         inside Compose where the object store is "s3", not "localhost"
 """
 
 import hashlib

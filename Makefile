@@ -4,12 +4,12 @@ COMPOSE := docker compose -f deploy/compose/docker-compose.yml
 
 # Run a script from scripts/ inside the Compose network, using the worker image.
 SCRIPT := $(COMPOSE) run --rm --no-deps -T -v "$(CURDIR)/scripts:/scripts:ro" \
-	-e API_URL=http://api:8000 -e S3_UPLOAD_URL_OVERRIDE=http://minio:9000 worker python
+	-e API_URL=http://api:8000 -e S3_UPLOAD_URL_OVERRIDE=http://s3:9000 worker python
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
 
-up: ## Start the full stack (db, minio, elasticmq, api, relay, 2 workers, web)
+up: ## Start the full stack (db, object store, elasticmq, api, relay, 2 workers, web)
 	$(COMPOSE) up -d --build
 
 down: ## Stop everything (keeps volumes)

@@ -2,13 +2,13 @@ name: docflow
 
 x-app-env: &app-env
   DATABASE_URL: postgresql+asyncpg://docflow:docflow@db:5432/docflow
-  S3_ENDPOINT_URL: http://minio:9000
+  S3_ENDPOINT_URL: http://s3:9000
   S3_BUCKET: docflow-local
   SQS_ENDPOINT_URL: http://elasticmq:9324
   QUEUE_URL: http://elasticmq:9324/000000000000/docflow-jobs
   AWS_REGION: ap-south-1
-  AWS_ACCESS_KEY_ID: minioadmin        # local only; never real credentials
-  AWS_SECRET_ACCESS_KEY: minioadmin
+  AWS_ACCESS_KEY_ID: docflow-local # local only, matches s3.json; never real credentials
+  AWS_SECRET_ACCESS_KEY: docflow-local-secret
   # Local default only; the API refuses it unless ENVIRONMENT is local or test.
   JWT_SECRET: ${JWT_SECRET:-change-me-in-.env-before-deploying-docflow}
   DLQ_URL: http://elasticmq:9324/000000000000/docflow-jobs-dlq
@@ -29,26 +29,21 @@ services:
       interval: 5s
       retries: 10
 
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
-    ports: ["9000:9000", "9001:9001"]
-    volumes: [minio-data:/data]
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 5s
-      retries: 10
+  # S3-compatible object store. MinIO stopped publishing images in 2026.
+  s3:
+    image: chrislusf/seaweedfs:4.59
+    command: server -dir=/data -ip=s3 -ip.bind=0.0.0.0 -s3 -s3.port=9000 -s3.config=/etc/seaweedfs/s3.json
+    ports: ["9000:9000"]
+    volumes:
+      - s3-data:/data
+      - ./s3.json:/etc/seaweedfs/s3.json:ro
 
-  minio-init:
-    image: minio/mc:latest
-    depends_on:
-      minio: { condition: service_healthy }
-    entrypoint: >
-      sh -c "mc alias set local http://minio:9000 minioadmin minioadmin &&
-             mc mb --ignore-existing local/docflow-local"
+  s3-init:
+    build: { context: ../.., dockerfile: api/Dockerfile }
+    environment: *app-env
+    command: ["python", "-m", "app.jobs.create_bucket"]
+    healthcheck: { disable: true }
+    depends_on: [s3]
 
   elasticmq:
     image: softwaremill/elasticmq-native:latest
@@ -72,7 +67,7 @@ services:
     ports: ["8000:8000"]
     depends_on:
       migrate: { condition: service_completed_successfully }
-      minio-init: { condition: service_completed_successfully }
+      s3-init: { condition: service_completed_successfully }
       elasticmq: { condition: service_started }
 
   relay:
@@ -91,6 +86,7 @@ services:
     deploy:
       replicas: 2
     depends_on:
+      s3-init: { condition: service_completed_successfully }
       migrate: { condition: service_completed_successfully }
       elasticmq: { condition: service_started }
 
@@ -125,4 +121,4 @@ services:
 
 volumes:
   db-data:
-  minio-data:
+  s3-data:
