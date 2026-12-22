@@ -1,0 +1,7 @@
+# Only for `helm lint` / `helm template` in CI. Not a real environment.
+image: { tag: ci }
+config:
+  s3Bucket: example-bucket
+  queueUrl: https://sqs.ap-south-1.amazonaws.com/000000000000/docflow-jobs
+  dlqUrl: https://sqs.ap-south-1.amazonaws.com/000000000000/docflow-jobs-dlq
+ingress: { host: docflow.example.com }

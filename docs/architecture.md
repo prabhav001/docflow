@@ -4,26 +4,36 @@
 
 | Component | Runs as | Talks to |
 |---|---|---|
-| Web (React) | Static site (nginx) | API over REST |
-| API (FastAPI) | Stateless containers, horizontally scaled | PostgreSQL, S3 (signing only) |
-| Outbox relay | 1–2 containers | PostgreSQL, SQS |
-| Workers | Containers autoscaled by KEDA on queue depth | SQS, S3, PostgreSQL |
-| PostgreSQL + pgvector | Managed or operator-run | – |
-| S3 / MinIO | Managed object storage | – |
-| SQS / ElasticMQ | Managed queue with DLQ | – |
+| Web (React) | Static files in nginx | API over REST; object storage for uploads |
+| API (FastAPI) | Stateless, 2+ replicas | PostgreSQL; S3 (signing, size check, delete) |
+| Outbox relay | 1–2 replicas | PostgreSQL, SQS |
+| Workers | Scaled by KEDA on queue depth | SQS, S3, PostgreSQL |
+| Cleanup | Daily CronJob | PostgreSQL, S3 |
+| PostgreSQL 16 + pgvector | Managed or operator-run | – |
 
-## Upload and processing flow
+## Upload and processing
 
-1. Client calls `POST /v1/uploads`; API validates, creates a `PENDING_UPLOAD` document and returns a pre-signed POST.
-2. Client uploads the file directly to S3.
-3. Client calls `POST /v1/uploads/{id}/complete`; API verifies the object and, in one transaction, sets `QUEUED` and inserts an outbox row.
-4. Relay publishes outbox rows to SQS (`FOR UPDATE SKIP LOCKED`, at-least-once).
-5. A worker claims the document with a lease, runs extract → OCR → chunk → embed, and stores chunks + sets `READY` in one transaction guarded by the lease (fencing).
+1. `POST /v1/uploads` validates type, size and quota, creates a `PENDING_UPLOAD` document and returns a pre-signed POST. Identical content (SHA-256) in the same workspace returns the existing document.
+2. The browser uploads straight to object storage.
+3. `POST /v1/uploads/{id}/complete` checks the object and, in one transaction, sets `QUEUED` and writes an outbox row ([ADR-0002](adr/0002-transactional-outbox.md)).
+4. The relay publishes outbox rows to SQS with `FOR UPDATE SKIP LOCKED`.
+5. A worker claims the document ([ADR-0003](adr/0003-lease-and-fencing.md)), verifies type and checksum, extracts text (OCR for scanned pages), chunks, embeds, and writes chunks plus `READY` in one fenced transaction.
 
-## Search flow
+| Failure | What happens |
+|---|---|
+| Bad file (corrupt, encrypted, too large) | `FAILED` with a reason, no retry |
+| Transient error | Back to `QUEUED`, retried with growing delay |
+| Five failed attempts | `FAILED`, message moves to the dead-letter queue |
+| Worker killed | Lease and visibility expire; another worker takes over |
+| Queue unavailable | Outbox rows wait; `outbox_lag_seconds` rises and alerts |
 
-`GET /v1/search` embeds the query, runs keyword (tsvector) and semantic (pgvector HNSW) searches scoped to the caller's workspace, and merges them with Reciprocal Rank Fusion (k = 60).
+## Search
 
-## Diagram
+`GET /v1/search` runs keyword (`tsvector` + GIN) and semantic (pgvector HNSW) search inside the caller's workspace and merges them ([ADR-0004](adr/0004-hybrid-search-rrf.md)). Snippets are returned as structured parts, never as HTML.
 
-Add `docs/img/architecture.png` (export from the build guide's diagram).
+## Observability
+
+- JSON logs with `request_id`, `document_id`, `workspace_id` and `trace_id`.
+- Prometheus metrics: API on `:8000/metrics`, relay and workers on `:9100`.
+- OpenTelemetry traces when `OTEL_EXPORTER_OTLP_ENDPOINT` is set; the trace context travels inside the queue message.
+- `make observe` starts Prometheus and Grafana with the dashboard and [alert rules](../deploy/observability/alerts.yml).

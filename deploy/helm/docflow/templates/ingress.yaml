@@ -1,0 +1,31 @@
+{{- if .Values.ingress.enabled }}
+# One host for both, so the refresh cookie stays same-site and no CORS is needed.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "docflow.name" . }}
+  labels: {{- include "docflow.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- if .Values.ingress.tls }}
+  tls:
+    - hosts: [{{ required "ingress.host is required" .Values.ingress.host | quote }}]
+      secretName: {{ .Values.ingress.tlsSecretName }}
+  {{- end }}
+  rules:
+    - host: {{ required "ingress.host is required" .Values.ingress.host | quote }}
+      http:
+        paths:
+          # /metrics is deliberately not routed.
+          {{- range list "/v1" "/healthz" "/readyz" }}
+          - path: {{ . }}
+            pathType: Prefix
+            backend: { service: { name: {{ include "docflow.name" $ }}-api, port: { name: http } } }
+          {{- end }}
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: {{ include "docflow.name" . }}-web, port: { name: http } } }
+{{- end }}

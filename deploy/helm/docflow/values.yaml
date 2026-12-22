@@ -1,33 +1,76 @@
-# Base values. Environment-specific values (image tags, hosts, replicas)
-# live in the gitops repo: apps/docflow/envs/<env>/values.yaml
-# Templates are added in Phase 9.
+# Base values. Environment-specific values (image tag, hosts, queue URL, role ARN)
+# belong in the gitops repo: apps/docflow/envs/<env>/values.yaml
 
 image:
   registry: ghcr.io/prabhav001
-  tag: ""   # set per environment to a git SHA; never "latest"
+  tag: "" # required: a git SHA, never "latest"
+  pullPolicy: IfNotPresent
+
+# A Secret you create yourself (SOPS, External Secrets, ...). Keys:
+#   DATABASE_URL  postgresql+asyncpg://...
+#   JWT_SECRET    at least 32 characters
+# and, only without IRSA / Pod Identity, AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.
+existingSecret: docflow-secrets
+
+serviceAccount:
+  annotations: {} # e.g. eks.amazonaws.com/role-arn: arn:aws:iam::...
+
+config:
+  environment: production
+  logLevel: INFO
+  awsRegion: ap-south-1
+  s3Bucket: "" # required
+  queueUrl: "" # required
+  dlqUrl: "" # required
+  otlpEndpoint: "" # e.g. http://otel-collector:4318
+  # Whose X-Forwarded-For uvicorn believes (the login rate limit is per client IP).
+  # "*" is safe only while the API is reachable solely through an Ingress that
+  # overwrites client-supplied values, as Traefik does by default.
+  forwardedAllowIps: "*"
 
 api:
   replicas: 2
+  maxReplicas: 4
+  targetCPU: 70
   resources:
-    requests: { cpu: 100m, memory: 256Mi }
-    limits: { memory: 512Mi }
+    requests: { cpu: 100m, memory: 512Mi }
+    limits: { memory: 1Gi }
 
 relay:
   replicas: 1
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 384Mi }
 
 worker:
   minReplicas: 1
   maxReplicas: 10
   queueLengthPerReplica: 5
-  terminationGracePeriodSeconds: 300
+  # Longer than the per-document timeout (900 s), so scale-down lets a document finish.
+  terminationGracePeriodSeconds: 930
   resources:
     requests: { cpu: 500m, memory: 1Gi }
     limits: { memory: 2Gi }
 
+keda:
+  enabled: true # false: a fixed Deployment of worker.minReplicas
+  # true: the KEDA operator has its own AWS identity (IRSA / Pod Identity).
+  # false: KEDA reads the AWS keys from existingSecret.
+  podIdentity: true
+
 web:
   replicas: 1
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+    limits: { memory: 128Mi }
 
 ingress:
+  enabled: true
   className: traefik
-  host: ""
+  host: "" # required when enabled
   tls: true
+  tlsSecretName: docflow-tls
+  annotations: {}
+
+cleanup:
+  schedule: "17 3 * * *"

@@ -5,9 +5,9 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.config import get_settings
+from app.models import Base
 
-# Phase 1: import the declarative Base and set target_metadata = Base.metadata
-target_metadata = None
+target_metadata = Base.metadata
 
 
 def do_run_migrations(connection: Connection) -> None:

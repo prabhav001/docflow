@@ -2,14 +2,17 @@ name: docflow
 
 x-app-env: &app-env
   DATABASE_URL: postgresql+asyncpg://docflow:docflow@db:5432/docflow
-  S3_ENDPOINT_URL: http://minio:9000
+  S3_ENDPOINT_URL: http://s3:9000
   S3_BUCKET: docflow-local
   SQS_ENDPOINT_URL: http://elasticmq:9324
   QUEUE_URL: http://elasticmq:9324/000000000000/docflow-jobs
   AWS_REGION: ap-south-1
-  AWS_ACCESS_KEY_ID: minioadmin        # local only; never real credentials
-  AWS_SECRET_ACCESS_KEY: minioadmin
-  JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me}
+  AWS_ACCESS_KEY_ID: docflow-local # local only, matches s3.json; never real credentials
+  AWS_SECRET_ACCESS_KEY: docflow-local-secret
+  # Local default only; the API refuses it unless ENVIRONMENT is local or test.
+  JWT_SECRET: ${JWT_SECRET:-change-me-in-.env-before-deploying-docflow}
+  DLQ_URL: http://elasticmq:9324/000000000000/docflow-jobs-dlq
+  ENVIRONMENT: local
   LOG_LEVEL: INFO
 
 services:
@@ -26,26 +29,21 @@ services:
       interval: 5s
       retries: 10
 
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
-    ports: ["9000:9000", "9001:9001"]
-    volumes: [minio-data:/data]
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 5s
-      retries: 10
+  # S3-compatible object store. MinIO stopped publishing images in 2026.
+  s3:
+    image: chrislusf/seaweedfs:4.59
+    command: server -dir=/data -ip=s3 -ip.bind=0.0.0.0 -s3 -s3.port=9000 -s3.config=/etc/seaweedfs/s3.json
+    ports: ["9000:9000"]
+    volumes:
+      - s3-data:/data
+      - ./s3.json:/etc/seaweedfs/s3.json:ro
 
-  minio-init:
-    image: minio/mc:latest
-    depends_on:
-      minio: { condition: service_healthy }
-    entrypoint: >
-      sh -c "mc alias set local http://minio:9000 minioadmin minioadmin &&
-             mc mb --ignore-existing local/docflow-local"
+  s3-init:
+    build: { context: ../.., dockerfile: api/Dockerfile }
+    environment: *app-env
+    command: ["python", "-m", "app.jobs.create_bucket"]
+    healthcheck: { disable: true }
+    depends_on: [s3]
 
   elasticmq:
     image: softwaremill/elasticmq-native:latest
@@ -56,34 +54,39 @@ services:
     build: { context: ../.., dockerfile: api/Dockerfile }
     environment: *app-env
     command: ["alembic", "upgrade", "head"]
+    healthcheck: { disable: true }
     depends_on:
       db: { condition: service_healthy }
 
   api:
     build: { context: ../.., dockerfile: api/Dockerfile }
-    environment: *app-env
+    environment:
+      <<: *app-env
+      S3_PUBLIC_ENDPOINT_URL: http://localhost:9000 # what the browser uploads to
+      COOKIE_SECURE: "false" # plain http on localhost
     ports: ["8000:8000"]
     depends_on:
       migrate: { condition: service_completed_successfully }
-      minio-init: { condition: service_completed_successfully }
+      s3-init: { condition: service_completed_successfully }
       elasticmq: { condition: service_started }
 
   relay:
     build: { context: ../.., dockerfile: api/Dockerfile }
     environment: *app-env
     command: ["python", "-m", "app.outbox.relay"]
+    healthcheck: { disable: true }
     depends_on:
       migrate: { condition: service_completed_successfully }
       elasticmq: { condition: service_started }
 
   worker:
     build: { context: ../.., dockerfile: worker/Dockerfile }
-    environment:
-      <<: *app-env
-      WORKER_ID: compose-worker
+    environment: *app-env
+    stop_grace_period: 5m # let the current document finish
     deploy:
       replicas: 2
     depends_on:
+      s3-init: { condition: service_completed_successfully }
       migrate: { condition: service_completed_successfully }
       elasticmq: { condition: service_started }
 
@@ -95,6 +98,27 @@ services:
     ports: ["5173:8080"]
     depends_on: [api]
 
+  # Optional: `make observe` (Grafana on http://localhost:3000, anonymous view).
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    profiles: [observability]
+    volumes:
+      - ../observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports: ["9090:9090"]
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    profiles: [observability]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ../observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["3000:3000"]
+    depends_on: [prometheus]
+
 volumes:
   db-data:
-  minio-data:
+  s3-data:

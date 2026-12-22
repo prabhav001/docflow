@@ -1,0 +1,50 @@
+# Runs before the new version rolls out. Hooks run before the rest of the chart
+# exists on a first install, so this uses only the pre-created Secret.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "docflow.name" . }}-migrate
+  labels: {{- include "docflow.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      {{- include "docflow.podSecurity" 10001 | nindent 6 }}
+      containers:
+        - name: migrate
+          image: {{ include "docflow.image" (dict "root" . "name" "api") }}
+          command: ["alembic", "upgrade", "head"]
+          env:
+            - name: DATABASE_URL
+              valueFrom: { secretKeyRef: { name: {{ .Values.existingSecret }}, key: DATABASE_URL } }
+          {{- include "docflow.containerSecurity" . | nindent 10 }}
+      volumes: [{ name: tmp, emptyDir: {} }]
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "docflow.name" . }}-cleanup
+  labels: {{- include "docflow.labels" . | nindent 4 }}
+spec:
+  schedule: {{ .Values.cleanup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels: {{- include "docflow.selector" (dict "root" . "component" "cleanup") | nindent 12 }}
+        spec:
+          restartPolicy: OnFailure
+          serviceAccountName: {{ include "docflow.name" . }}
+          {{- include "docflow.podSecurity" 10001 | nindent 10 }}
+          containers:
+            - name: cleanup
+              image: {{ include "docflow.image" (dict "root" . "name" "api") }}
+              command: ["python", "-m", "app.jobs.cleanup"]
+              {{- include "docflow.env" . | nindent 14 }}
+              {{- include "docflow.containerSecurity" . | nindent 14 }}
+          volumes: [{ name: tmp, emptyDir: {} }]

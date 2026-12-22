@@ -1,9 +1,13 @@
 [project]
 name = "docflow-contracts"
 version = "0.1.0"
-description = "Shared message schemas for DocFlow (API, relay and worker)"
+description = "Shared message schemas, embedding and tracing for DocFlow (API, relay and worker)"
 requires-python = ">=3.12"
-dependencies = ["pydantic>=2.9"]
+dependencies = ["pydantic>=2.9", "opentelemetry-api>=1.28"]
+
+[project.optional-dependencies]
+embed = ["fastembed>=0.4"]
+otlp = ["opentelemetry-sdk>=1.28", "opentelemetry-exporter-otlp-proto-http>=1.28"]
 
 [build-system]
 requires = ["hatchling"]

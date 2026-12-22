@@ -1,0 +1,69 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "docflow.name" . }}-api
+  labels: {{- include "docflow.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels: {{- include "docflow.selector" (dict "root" . "component" "api") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "docflow.selector" (dict "root" . "component" "api") | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+    spec:
+      serviceAccountName: {{ include "docflow.name" . }}
+      {{- include "docflow.podSecurity" 10001 | nindent 6 }}
+      containers:
+        - name: api
+          image: {{ include "docflow.image" (dict "root" . "name" "api") }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports: [{ name: http, containerPort: 8000 }]
+          {{- include "docflow.env" . | nindent 10 }}
+          {{- include "docflow.containerSecurity" . | nindent 10 }}
+          resources: {{- toYaml .Values.api.resources | nindent 12 }}
+          startupProbe:
+            httpGet: { path: /healthz, port: http }
+            failureThreshold: 30
+            periodSeconds: 2
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+      volumes: [{ name: tmp, emptyDir: {} }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "docflow.name" . }}-api
+  labels: {{- include "docflow.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "docflow.selector" (dict "root" . "component" "api") | nindent 4 }}
+  ports: [{ name: http, port: 80, targetPort: http }]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "docflow.name" . }}-api
+  labels: {{- include "docflow.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: {{ include "docflow.name" . }}-api }
+  minReplicas: {{ .Values.api.replicas }}
+  maxReplicas: {{ .Values.api.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target: { type: Utilization, averageUtilization: {{ .Values.api.targetCPU }} }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "docflow.name" . }}-api
+  labels: {{- include "docflow.labels" . | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {{- include "docflow.selector" (dict "root" . "component" "api") | nindent 6 }}

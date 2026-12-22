@@ -1,0 +1,26 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "docflow.name" . }}
+  labels: {{- include "docflow.labels" . | nindent 4 }}
+  {{- with .Values.serviceAccount.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "docflow.name" . }}-config
+  labels: {{- include "docflow.labels" . | nindent 4 }}
+data:
+  ENVIRONMENT: {{ .Values.config.environment | quote }}
+  LOG_LEVEL: {{ .Values.config.logLevel | quote }}
+  AWS_REGION: {{ .Values.config.awsRegion | quote }}
+  S3_BUCKET: {{ required "config.s3Bucket is required" .Values.config.s3Bucket | quote }}
+  QUEUE_URL: {{ required "config.queueUrl is required" .Values.config.queueUrl | quote }}
+  DLQ_URL: {{ required "config.dlqUrl is required" .Values.config.dlqUrl | quote }}
+  OTEL_EXPORTER_OTLP_ENDPOINT: {{ .Values.config.otlpEndpoint | quote }}
+  FORWARDED_ALLOW_IPS: {{ .Values.config.forwardedAllowIps | quote }}
+  {{- if .Values.ingress.host }}
+  CORS_ORIGINS: {{ printf "[\"https://%s\"]" .Values.ingress.host | quote }}
+  {{- end }}

@@ -1,0 +1,2 @@
+# Dummy JWT signing key used only by the test suite (api/tests/conftest.py).
+3e92ce9c6b0949ba931b035feb96cc034b6dc79b:api/tests/conftest.py:generic-api-key:24
