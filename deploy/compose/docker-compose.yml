@@ -9,7 +9,10 @@ x-app-env: &app-env
   AWS_REGION: ap-south-1
   AWS_ACCESS_KEY_ID: minioadmin        # local only; never real credentials
   AWS_SECRET_ACCESS_KEY: minioadmin
-  JWT_SECRET: ${JWT_SECRET:-local-dev-secret-change-me}
+  # Local default only; the API refuses it unless ENVIRONMENT is local or test.
+  JWT_SECRET: ${JWT_SECRET:-change-me-in-.env-before-deploying-docflow}
+  DLQ_URL: http://elasticmq:9324/000000000000/docflow-jobs-dlq
+  ENVIRONMENT: local
   LOG_LEVEL: INFO
 
 services:
@@ -56,12 +59,16 @@ services:
     build: { context: ../.., dockerfile: api/Dockerfile }
     environment: *app-env
     command: ["alembic", "upgrade", "head"]
+    healthcheck: { disable: true }
     depends_on:
       db: { condition: service_healthy }
 
   api:
     build: { context: ../.., dockerfile: api/Dockerfile }
-    environment: *app-env
+    environment:
+      <<: *app-env
+      S3_PUBLIC_ENDPOINT_URL: http://localhost:9000 # what the browser uploads to
+      COOKIE_SECURE: "false" # plain http on localhost
     ports: ["8000:8000"]
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -72,15 +79,15 @@ services:
     build: { context: ../.., dockerfile: api/Dockerfile }
     environment: *app-env
     command: ["python", "-m", "app.outbox.relay"]
+    healthcheck: { disable: true }
     depends_on:
       migrate: { condition: service_completed_successfully }
       elasticmq: { condition: service_started }
 
   worker:
     build: { context: ../.., dockerfile: worker/Dockerfile }
-    environment:
-      <<: *app-env
-      WORKER_ID: compose-worker
+    environment: *app-env
+    stop_grace_period: 5m # let the current document finish
     deploy:
       replicas: 2
     depends_on:
@@ -94,6 +101,27 @@ services:
         VITE_API_URL: http://localhost:8000
     ports: ["5173:8080"]
     depends_on: [api]
+
+  # Optional: `make observe` (Grafana on http://localhost:3000, anonymous view).
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    profiles: [observability]
+    volumes:
+      - ../observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports: ["9090:9090"]
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    profiles: [observability]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ../observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["3000:3000"]
+    depends_on: [prometheus]
 
 volumes:
   db-data:

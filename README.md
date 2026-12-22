@@ -6,7 +6,7 @@
 
 [![CI](https://github.com/prabhav001/docflow/actions/workflows/ci.yml/badge.svg)](https://github.com/prabhav001/docflow/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Status](https://img.shields.io/badge/status-phase%200%20complete-orange)
+![Status](https://img.shields.io/badge/status-v1%2C%20not%20yet%20deployed-orange)
 
 ![Python](https://img.shields.io/badge/Python_3.12-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
@@ -15,14 +15,14 @@
 ![React](https://img.shields.io/badge/React_+_TS-20232A?logo=react&logoColor=61DAFB)
 ![Kubernetes](https://img.shields.io/badge/Kubernetes_·_KEDA-326CE5?logo=kubernetes&logoColor=white)
 
-**[Architecture](docs/architecture.md)** · **[Design decisions](docs/adr)** · **[Runbook](docs/runbook.md)** · **[Benchmarks](docs/benchmarks.md)** · **Live demo:** _coming soon_
+**[Architecture](docs/architecture.md)** · **[Design decisions](docs/adr)** · **[Runbook](docs/runbook.md)** · **[Benchmarks](docs/benchmarks.md)** · **[Threat model](docs/threat-model.md)**
 
 </div>
 
 <!-- ![DocFlow demo](docs/img/demo.gif) -->
 
 > [!NOTE]
-> 🚧 **Under active development.** Phase 0 (skeleton, Docker Compose, CI) is done. See the [roadmap](#-roadmap).
+> The application runs end to end locally and in CI. It is not deployed anywhere, and load and failure behaviour at scale are [not measured](docs/benchmarks.md).
 
 ---
 
@@ -41,7 +41,7 @@
 ```mermaid
 flowchart LR
     U([👤 Browser]) -- "1 · request upload" --> API[FastAPI API]
-    U -- "2 · PUT file (pre-signed URL)" --> S3[(S3 / MinIO)]
+    U -- "2 · POST file (pre-signed)" --> S3[(S3 / MinIO)]
     API -- "job + outbox row<br/>one transaction" --> PG[(PostgreSQL<br/>+ pgvector)]
     R[Outbox relay] -- polls --> PG
     R -- publish --> Q[[SQS queue]]
@@ -86,12 +86,12 @@ stateDiagram-v2
 | **API** | Python 3.12 · FastAPI · Pydantic v2 · SQLAlchemy 2 (async) · Alembic |
 | **Data** | PostgreSQL 16 + pgvector (metadata, full-text *and* vectors in one store) |
 | **Storage & queue** | Amazon S3 · Amazon SQS (MinIO + ElasticMQ locally) |
-| **Processing** | PyMuPDF · Tesseract · sentence-transformers `all-MiniLM-L6-v2` (384-dim) |
+| **Processing** | PyMuPDF · Tesseract · `all-MiniLM-L6-v2` on ONNX via fastembed (384-dim) |
 | **Auth** | JWT access tokens + rotating refresh tokens · argon2 |
 | **Frontend** | React · TypeScript · Vite · TanStack Query |
 | **Observability** | structlog · Prometheus · OpenTelemetry |
-| **Testing** | pytest · Testcontainers · Schemathesis · k6 |
-| **Delivery** | Docker · Helm · KEDA · Argo CD via [platform-infra](https://github.com/prabhav001/platform-infra) |
+| **Testing** | pytest (real PostgreSQL, moto S3/SQS) · Vitest · Playwright · Schemathesis · k6 |
+| **Delivery** | Docker · Helm · KEDA · Argo CD (planned, via [platform-infra](https://github.com/prabhav001/platform-infra)) |
 
 ## 🚀 Quick start
 
@@ -99,26 +99,35 @@ stateDiagram-v2
 
 ```bash
 git clone https://github.com/prabhav001/docflow && cd docflow
-cp .env.example .env      # set JWT_SECRET: openssl rand -hex 32
-make up                   # Postgres, MinIO, ElasticMQ, migrations, API, relay, 2 workers, web
+make up      # Postgres, MinIO, ElasticMQ, migrations, API, relay, 2 workers, web
+make seed    # demo account and 50 sample documents
 ```
+
+Sign in at http://localhost:5173 as `demo@docflow.dev` / `demo-password`. The first build downloads the embedding model.
 
 | URL | What |
 |---|---|
 | http://localhost:5173 | 🖥️ Web app |
 | http://localhost:8000/docs | 📘 API docs (OpenAPI) |
-| http://localhost:8000/readyz | ✅ Readiness check |
 | http://localhost:9001 | 🪣 MinIO console (`minioadmin` / `minioadmin`) |
+| http://localhost:3000 | 📈 Grafana (after `make observe`) |
+
+| Command | What |
+|---|---|
+| `make smoke` | End-to-end check of the running stack |
+| `make eval` | Compare keyword, semantic and hybrid search |
+| `make e2e` | Browser test |
 
 <details>
-<summary><b>🛠️ Developing without Docker</b></summary>
+<summary><b>🛠️ Tests without Docker</b></summary>
 
 <br/>
 
-**Requirements:** Python 3.12 + [uv](https://docs.astral.sh/uv/), Node 22 + pnpm.
+**Requirements:** Python 3.12 + [uv](https://docs.astral.sh/uv/), Node 22 + pnpm, PostgreSQL 16 with pgvector 0.8+, Tesseract.
 
 ```bash
-make test      # api + worker (pytest) and web (vitest)
+export TEST_DATABASE_URL=postgresql+asyncpg://docflow:docflow@localhost:5432/docflow_test
+make test      # api + worker (pytest) and web (vitest); integration tests skip without the variable
 make lint      # ruff, mypy, oxlint, tsc
 ```
 
@@ -129,53 +138,43 @@ make lint      # ruff, mypy, oxlint, tsc
 
 <br/>
 
-All configuration comes from environment variables. [`.env.example`](.env.example) lists every one.
-
-| Variable | Default | Description |
-|---|---|---|
-| `DATABASE_URL` | `postgresql+asyncpg://docflow:docflow@localhost:5432/docflow` | Postgres connection |
-| `S3_ENDPOINT_URL` | – | MinIO URL locally; leave empty on AWS |
-| `S3_BUCKET` | `docflow-local` | Upload bucket |
-| `QUEUE_URL` | `http://localhost:9324/000000000000/docflow-jobs` | SQS queue URL |
-| `JWT_SECRET` | *(required)* | Signing key for access tokens |
-| `MAX_UPLOAD_MB` | `50` | Per-file size limit |
-| `EMBEDDING_MODEL` | `sentence-transformers/all-MiniLM-L6-v2` | Embedding model |
+All configuration comes from environment variables; [`.env.example`](.env.example) lists them. `make up` needs none.
 
 </details>
 
+## ☸️ Deploying
+
+The chart in [`deploy/helm/docflow`](deploy/helm/docflow) needs an existing Secret (`DATABASE_URL`, `JWT_SECRET`), an S3 bucket, an SQS queue with a dead-letter queue (`maxReceiveCount: 5`), KEDA, and PostgreSQL with pgvector 0.8+. The bucket needs a CORS rule allowing `POST` from the web origin.
+
+```bash
+helm upgrade --install docflow deploy/helm/docflow -f my-values.yaml --set image.tag=<git sha>
+```
+
 ## 📡 API overview
 
-| Method | Path | Purpose | Status |
-|---|---|---|:---:|
-| `GET` | `/healthz` · `/readyz` · `/metrics` | Probes and Prometheus metrics | ✅ |
-| `POST` | `/v1/auth/register` · `/login` · `/refresh` | Auth | Phase 2 |
-| `POST` | `/v1/uploads` | Create document + pre-signed upload URL | Phase 3 |
-| `POST` | `/v1/uploads/{id}/complete` | Confirm upload, enqueue processing | Phase 3 |
-| `GET` | `/v1/documents` · `/v1/documents/{id}` | List and inspect documents | Phase 3 |
-| `GET` | `/v1/search?q=&mode=hybrid` | Keyword, semantic or hybrid search | Phase 6 |
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/v1/auth/register` · `/login` · `/refresh` · `/logout` | Sessions |
+| `GET` `POST` `DELETE` | `/v1/workspaces` · `/{id}/members` | Workspaces and roles |
+| `POST` | `/v1/uploads` | Create a document and a pre-signed upload |
+| `POST` | `/v1/uploads/{id}/complete` | Confirm the upload and queue it |
+| `GET` `DELETE` | `/v1/documents` · `/{id}` | List, inspect, delete |
+| `POST` | `/v1/documents/{id}/retry` | Re-queue a failed document |
+| `GET` | `/v1/search?q=&mode=hybrid` | Keyword, semantic or hybrid search |
+| `GET` | `/healthz` · `/readyz` · `/metrics` | Probes and metrics |
 
 ## 📊 Benchmarks
 
-> Not measured yet. Results will only appear here once measured. Method: [docs/benchmarks.md](docs/benchmarks.md).
-
-| Scenario | Workers | Result |
-|---|:---:|:---:|
-| Ingestion throughput (1,000 mixed PDFs) | 1 / 2 / 4 / 8 | _pending_ |
-| Search latency, 50 req/s for 5 min | – | _pending_ |
-| Worker crash mid-run | 4 → 2 | _pending_ |
+Ingestion throughput, search latency and crash recovery at scale are not measured yet. Results appear in [docs/benchmarks.md](docs/benchmarks.md) only once measured.
 
 ## 🗺️ Roadmap
 
-- [x] **Phase 0:** skeleton, Compose, CI
-- [ ] **Phase 1:** data model + migrations
-- [ ] **Phase 2:** auth + workspaces
-- [ ] **Phase 3:** upload flow
-- [ ] **Phase 4:** transactional outbox + relay
-- [ ] **Phase 5:** worker pipeline
-- [ ] **Phase 6:** hybrid search
-- [ ] **Phase 7:** frontend
-- [ ] **Phase 8:** observability
-- [ ] **Phase 9:** Kubernetes deployment
+- [x] Data model, auth, workspaces
+- [x] Upload flow, transactional outbox, worker pipeline
+- [x] Hybrid search and web UI
+- [x] Metrics, tracing, dashboard, Helm chart with KEDA
+- [ ] Deploy to a cluster with TLS, then benchmark and chaos test
+- [ ] Image signing, SBOM and GitOps tag bump
 - [ ] ✨ **Stretch:** "Ask" endpoint with cited answers (RAG)
 
 ## 📁 Project structure

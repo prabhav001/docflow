@@ -29,3 +29,7 @@ web/dist/
 
 # Load test output
 loadtest/results/
+
+# Playwright
+web/test-results/
+web/playwright-report/
