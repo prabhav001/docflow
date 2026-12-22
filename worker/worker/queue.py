@@ -33,7 +33,7 @@ class JobQueue:
             QueueUrl=self._settings.queue_url,
             MaxNumberOfMessages=self._settings.max_messages,
             WaitTimeSeconds=self._settings.wait_time_seconds,
-            VisibilityTimeout=self._settings.visibility_timeout_seconds,
+            VisibilityTimeout=self._settings.lease_seconds,
             MessageSystemAttributeNames=["ApproximateReceiveCount"],
         )
         return [
@@ -50,8 +50,8 @@ class JobQueue:
             QueueUrl=self._settings.queue_url, ReceiptHandle=message.receipt_handle
         )
 
-    def extend_visibility(self, message: QueueMessage, seconds: int) -> None:
-        """Heartbeat for long documents (Phase 5)."""
+    def set_visibility(self, message: QueueMessage, seconds: int) -> None:
+        """Extend (heartbeat) or shorten (retry sooner) a message's invisibility."""
         self._client.change_message_visibility(
             QueueUrl=self._settings.queue_url,
             ReceiptHandle=message.receipt_handle,

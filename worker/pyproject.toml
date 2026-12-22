@@ -7,8 +7,14 @@ dependencies = [
     "boto3>=1.35",
     "pydantic-settings>=2.6",
     "structlog>=24.4",
-    "docflow-contracts",
-    # Phase 5 adds: pymupdf, pytesseract, pillow, sentence-transformers, sqlalchemy, asyncpg
+    "docflow-contracts[embed,otlp]",
+    "sqlalchemy>=2.0.36",
+    "psycopg[binary]>=3.2",
+    "pymupdf>=1.24",
+    "pytesseract>=0.3.13",
+    "pillow>=11.0",
+    "prometheus-client>=0.21",
+    "opentelemetry-instrumentation-botocore>=0.49b0",
 ]
 
 [dependency-groups]
@@ -17,6 +23,7 @@ dev = [
     "ruff>=0.8",
     "mypy>=1.13",
     "boto3-stubs[sqs,s3]>=1.35",
+    "moto[server]>=5.0",
 ]
 
 [tool.uv.sources]
@@ -37,6 +44,9 @@ target-version = "py312"
 select = ["E", "F", "I", "B", "UP", "SIM", "S"]
 ignore = ["S101"]
 
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106", "S608"]
+
 [tool.mypy]
 python_version = "3.12"
 strict = true
@@ -45,3 +55,12 @@ plugins = ["pydantic.mypy"]
 [[tool.mypy.overrides]]
 module = ["tests.*"]
 disallow_untyped_defs = false
+
+[[tool.mypy.overrides]]
+module = ["fastembed.*", "pytesseract.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["pymupdf", "pymupdf.*"]
+ignore_missing_imports = true
+follow_imports = "skip"

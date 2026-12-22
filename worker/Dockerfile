@@ -7,14 +7,21 @@ COPY contracts/ contracts/
 COPY worker/pyproject.toml worker/uv.lock worker/
 WORKDIR /src/worker
 RUN uv sync --frozen --no-dev --no-install-project
+# Bake the embedding model in, so containers start without network access.
+RUN FASTEMBED_CACHE_PATH=/opt/models .venv/bin/python -c \
+    "from fastembed import TextEmbedding; TextEmbedding('sentence-transformers/all-MiniLM-L6-v2')"
 COPY worker/ /src/worker/
 
 FROM python:3.12-slim AS runtime
 LABEL org.opencontainers.image.source="https://github.com/prabhav001/docflow"
-# Phase 5: install tesseract-ocr here and bake the embedding model into the image.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng \
+    && rm -rf /var/lib/apt/lists/*
 RUN useradd --uid 10001 --create-home app
 WORKDIR /src/worker
 COPY --from=builder --chown=10001:10001 /src /src
-ENV PATH="/src/worker/.venv/bin:$PATH" PYTHONUNBUFFERED=1
+COPY --from=builder --chown=10001:10001 /opt/models /opt/models
+ENV PATH="/src/worker/.venv/bin:$PATH" PYTHONUNBUFFERED=1 FASTEMBED_CACHE_PATH=/opt/models \
+    OMP_THREAD_LIMIT=1
 USER 10001
 CMD ["python", "-m", "worker.main"]
